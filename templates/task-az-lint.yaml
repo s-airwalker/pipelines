@@ -1,0 +1,10 @@
+parameters:
+  - name: module
+    displayName: 'Bicep module path'
+    type: string
+
+steps:
+  - script: |
+      az bicep version
+      az bicep lint --file modules/${{ parameters.module }}/main.bicep
+    displayName: 'Bicep lint (${{ parameters.module }})'

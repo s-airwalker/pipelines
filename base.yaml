@@ -1,0 +1,72 @@
+parameters:
+  - name: environment
+    displayName: Environment
+    type: string
+  - name: buildSteps
+    displayName: Build Steps
+    type: stepList
+    default: []
+  - name: runDeploymentStage
+    displayName: Run deployment stage
+    type: boolean
+    default: false
+  - name: deploySteps
+    displayName: Deploy Steps
+    type: stepList
+    default: []
+  - name: artifactName
+    displayName: The name of the build artifact
+    type: string
+  - name: buildType
+    displayName: Build type
+    type: string
+
+stages:
+  - stage: build_stage
+    pool:
+      vmImage: 'ubuntu-latest'
+    variables:
+      - group: ${{ parameters.environment }}-variables
+    jobs:
+      - job: build_job
+        workspace:
+          clean: resources
+        steps:
+          - template: templates/task-version.yaml
+          - ${{ each step in parameters.buildSteps }}:
+              - ${{ step }}
+          - task: PublishBuildArtifacts@1
+            displayName: 'Publish artifacts'
+            condition: succeeded()
+            inputs:
+              pathToPublish: $(Build.ArtifactStagingDirectory)
+              artifactName: ${{ parameters.artifactName }}
+              parallel: true
+
+  - stage: deploy_stage
+    condition: and(succeeded(), eq('${{ parameters.runDeploymentStage }}', true), eq(variables['Build.SourceBranch'], 'refs/heads/main'))
+    dependsOn:
+      - build_stage
+    pool:
+      vmImage: 'ubuntu-latest'
+    variables:
+      - group: ${{ parameters.environment }}-variables
+    jobs:
+      - deployment: deploy_job
+        environment: ${{ parameters.environment }}
+        workspace:
+          clean: all
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - checkout: self
+                - download: none
+                - task: DownloadBuildArtifacts@1
+                  continueOnError: true
+                  displayName: Download build artifact
+                  inputs:
+                    artifactName: ${{ parameters.artifactName }}
+                    downloadPath: '$(Pipeline.Workspace)'
+                - ${{ each step in parameters.deploySteps }}:
+                    - ${{ step }}

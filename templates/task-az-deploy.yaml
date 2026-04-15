@@ -1,0 +1,125 @@
+parameters:
+  - name: environment
+    displayName: Environment
+    type: string
+  - name: serviceConnectionName
+    displayName: 'Azure service connection'
+    type: string
+  - name: module
+    displayName: 'Bicep module path'
+    type: string
+  - name: deployScope
+    displayName: 'Deployment scope'
+    type: string
+    values:
+      - sub
+      - mg
+  - name: action
+    displayName: 'Deployment action'
+    type: string
+    default: 'create'
+    values:
+      - create
+      - validate
+      - what-if
+  - name: location
+    displayName: 'Azure Region to deploy'
+    type: string
+    default: 'uksouth'
+  - name: managementGroup
+    displayName: 'Management group ID'
+    type: string
+    default: ''
+  - name: debug
+    displayName: 'Enable debug output'
+    type: boolean
+    default: false
+
+steps:
+  - ${{ if eq(parameters.deployScope, 'sub' )}}:
+    - task: AzureCLI@2
+      displayName: 'Bicep ${{ parameters.action }} (Subscription scope)'
+      inputs:
+        azureSubscription: ${{ parameters.serviceConnectionName }}
+        scriptType: bash
+        scriptLocation: inlineScript
+        inlineScript: |
+          module='${{ parameters.module }}'
+          debug='${{ parameters.debug }}'
+          action='${{ parameters.action }}'
+          env='${{ parameters.environment }}'
+          deploymentName="$(basename $module)-$env-$(Build.BuildId)"
+          moduleName=$(basename $module)
+          varName="SUB-${moduleName^^}-${env^^}"
+          subscriptionId="$(printenv "$varName")"
+
+          if [ -z "$subscriptionId" ]; then
+            echo "ERROR: Could not find subscription variable: $varName in variable group - ${env}-variables."
+            exit 1
+          fi
+
+          az account set -s "$subscriptionId"
+
+          echo "Using subscription: $subscriptionId"
+          echo "Module: $module"
+          echo "Deployment name: $deploymentName"
+          echo "Debug: $debug"
+
+          if [[ "$debug" == True ]]; then
+            az deployment sub ${{ parameters.action }} \
+              --name "$deploymentName" \
+              --location ${{ parameters.location }} \
+              --template-file modules/${{ parameters.module }}/main.bicep \
+              --parameters modules/${{ parameters.module }}/stacks/${{ parameters.environment }}.bicepparam \
+              --debug \
+              --verbose
+          else
+            az deployment sub ${{ parameters.action }} \
+              --name "$deploymentName" \
+              --location ${{ parameters.location }} \
+              --template-file modules/${{ parameters.module }}/main.bicep \
+              --parameters modules/${{ parameters.module }}/stacks/${{ parameters.environment }}.bicepparam
+          fi
+
+  - ${{ if eq(parameters.deployScope, 'mg' )}}:
+    - task: AzureCLI@2
+      displayName: 'Bicep ${{ parameters.action }} (Management Group scope)'
+      inputs:
+        azureSubscription: ${{ parameters.serviceConnectionName }}
+        scriptType: bash
+        scriptLocation: inlineScript
+        inlineScript: |
+          module='${{ parameters.module }}'
+          debug='${{ parameters.debug }}'
+          action='${{ parameters.action }}'
+          env='${{ parameters.environment }}'
+          managementGroupId='${{ parameters.managementGroup }}'
+          deploymentName="$(basename $module)-$env-$(Build.BuildId)"
+
+          if [ -z "$managementGroupId" ]; then
+            echo "ERROR: managementGroup parameter is required for mg scope deployments."
+            exit 1
+          fi
+
+          echo "Using management group: $managementGroupId"
+          echo "Module: $module"
+          echo "Deployment name: $deploymentName"
+          echo "Debug: $debug"
+
+          if [[ "$debug" == True ]]; then
+            az deployment mg ${{ parameters.action }} \
+              --name "$deploymentName" \
+              --location ${{ parameters.location }} \
+              --management-group-id "$managementGroupId" \
+              --template-file modules/${{ parameters.module }}/main.bicep \
+              --parameters modules/${{ parameters.module }}/stacks/${{ parameters.environment }}.bicepparam \
+              --debug \
+              --verbose
+          else
+            az deployment mg ${{ parameters.action }} \
+              --name "$deploymentName" \
+              --location ${{ parameters.location }} \
+              --management-group-id "$managementGroupId" \
+              --template-file modules/${{ parameters.module }}/main.bicep \
+              --parameters modules/${{ parameters.module }}/stacks/${{ parameters.environment }}.bicepparam
+          fi

@@ -1,0 +1,90 @@
+parameters:
+  - name: environment
+    displayName: Environment
+    type: string
+  - name: serviceConnectionName
+    displayName: 'Azure service connection'
+    type: string
+  - name: module
+    displayName: 'Bicep module path'
+    type: string
+  - name: deployScope
+    displayName: 'Deployment scope'
+    type: string
+    values:
+      - sub
+      - mg
+  - name: managementGroup
+    displayName: 'Management group ID'
+    type: string
+    default: ''
+  - name: location
+    displayName: 'Azure Region to deploy'
+    type: string
+    default: 'uksouth'
+  - name: debug
+    displayName: 'Enable debug output'
+    type: boolean
+    default: false
+
+extends:
+  template: base.yaml
+  parameters:
+    runDeploymentStage: true
+    environment: ${{ parameters.environment }}
+    artifactName: ${{ parameters.module }}-plan
+    buildType: 'bicep'
+
+    buildSteps:
+      - template: templates/task-az-lint.yaml
+        parameters:
+          module: ${{ parameters.module }}
+
+      - ${{ if eq(parameters.deployScope, 'sub') }}:
+        - template: templates/task-az-deploy.yaml
+          parameters:
+            environment: ${{ parameters.environment }}
+            module: ${{ parameters.module }}
+            deployScope: ${{ parameters.deployScope }}
+            managementGroup: ${{ parameters.managementGroup }}
+            serviceConnectionName: ${{ parameters.serviceConnectionName }}
+            location: ${{ parameters.location }}
+            debug: ${{ parameters.debug }}
+            action: 'what-if'
+
+      - ${{ if eq(parameters.deployScope, 'mg') }}:
+        - template: templates/task-az-deploy.yaml
+          parameters:
+            environment: ${{ parameters.environment }}
+            module: ${{ parameters.module }}
+            deployScope: ${{ parameters.deployScope }}
+            managementGroup: ${{ parameters.managementGroup }}
+            serviceConnectionName: ${{ parameters.serviceConnectionName }}
+            location: ${{ parameters.location }}
+            debug: ${{ parameters.debug }}
+            action: 'what-if'
+
+    deploySteps:
+      - ${{ if eq(parameters.deployScope, 'sub') }}:
+        - template: templates/task-az-deploy.yaml
+          parameters:
+            environment: ${{ parameters.environment }}
+            module: ${{ parameters.module }}
+            deployScope: ${{ parameters.deployScope }}
+            managementGroup: ${{ parameters.managementGroup }}
+            serviceConnectionName: ${{ parameters.serviceConnectionName }}
+            location: ${{ parameters.location }}
+            debug: ${{ parameters.debug }}
+            action: 'create'
+
+      - ${{ if eq(parameters.deployScope, 'mg') }}:
+        - template: templates/task-az-deploy.yaml
+          parameters:
+            environment: ${{ parameters.environment }}
+            module: ${{ parameters.module }}
+            deployScope: ${{ parameters.deployScope }}
+            managementGroup: ${{ parameters.managementGroup }}
+            serviceConnectionName: ${{ parameters.serviceConnectionName }}
+            location: ${{ parameters.location }}
+            debug: ${{ parameters.debug }}
+            action: 'create'
